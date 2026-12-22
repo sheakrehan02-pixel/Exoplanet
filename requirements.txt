@@ -3,4 +3,5 @@ matplotlib==3.11.1
 numpy==2.5.1
 scipy==1.18.0
 batman-package
+setuptools  # batman needs it on Python 3.12 and later
 pytest

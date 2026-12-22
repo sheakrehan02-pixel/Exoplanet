@@ -30,6 +30,8 @@ The first version's blind search found a period of 0.9416 days, matching the kno
 
 ## Run it
 
+Needs Python 3.12 or later.
+
 ```bash
 python3 -m venv .venv && source .venv/bin/activate
 pip install -r requirements.txt
