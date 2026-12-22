@@ -4,7 +4,7 @@ import lightkurve as lk
 import numpy as np
 
 from transit_tools import (drop_flares, flatten_around_transit, days_from_transit,
-                           measure_depth, planet_radius, plot_fold)
+                           get_light_curve, measure_depth, planet_radius, plot_fold)
 
 PERIOD = 6.2679                      # days
 T0 = 2458325.504 - 2457000.0         # Huang et al. 2018, in TESS days (BTJD)
@@ -13,8 +13,7 @@ STAR_RADIUS = 1.10                   # solar radii
 
 
 def main():
-    found = lk.search_lightcurve("Pi Mensae", mission="TESS", author="SPOC", exptime=120)
-    lc = drop_flares(found[0].download())
+    lc = drop_flares(get_light_curve("Pi Mensae", lk.search_lightcurve))
     flat = flatten_around_transit(lc, PERIOD, T0, DURATION)
     time, flux = np.asarray(flat.time.value, float), np.asarray(flat.flux.value, float)
     depth, err = measure_depth(time, flux, PERIOD, T0, DURATION)

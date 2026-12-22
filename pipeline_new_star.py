@@ -9,15 +9,13 @@ import sys
 import lightkurve as lk
 import numpy as np
 
-from transit_tools import (drop_flares, find_period, days_from_transit, measure_depth,
+from transit_tools import (drop_flares, find_period, days_from_transit,
+                           get_light_curve, measure_depth,
                            odd_even_check, planet_radius, plot_fold)
 
 
 def main(target="WASP-18"):
-    found = lk.search_lightcurve(target, mission="TESS", author="SPOC", exptime=120)
-    if len(found) == 0:
-        raise SystemExit(f"No two-minute TESS data found for {target}.")
-    lc = drop_flares(found[0].download())
+    lc = drop_flares(get_light_curve(target, lk.search_lightcurve))
     (period, t0, duration), flat, bls = find_period(lc)
     time, flux = np.asarray(flat.time.value, float), np.asarray(flat.flux.value, float)
     depth, err = measure_depth(time, flux, period, t0, duration)

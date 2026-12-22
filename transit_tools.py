@@ -7,6 +7,8 @@ too shallow and leaves a false bump on each side. So the transit is hidden from
 the fit first.
 """
 
+import time
+
 import numpy as np
 
 R_SUN_TO_REARTH = 109.2
@@ -15,6 +17,40 @@ R_SUN_TO_REARTH = 109.2
 def days_from_transit(time, period, t0):
     """Time from the nearest transit center, in days. Negative is before it."""
     return (np.asarray(time, float) - t0 + 0.5 * period) % period - 0.5 * period
+
+
+# TESS catalog numbers. Asking by number skips NASA's name lookup, which sometimes fails.
+CATALOG = {"pi mensae": "TIC 261136679", "wasp-18": "TIC 100100827"}
+
+
+def get_light_curve(star, search, waits=(5, 20, 60), sleep=time.sleep):
+    """Download the first two-minute light curve of a star.
+
+    NASA's archive (MAST) sometimes refuses a request that works a minute later,
+    so this waits and tries again before giving up.
+    """
+    names = [n for n in (CATALOG.get(star.lower()), star) if n]
+    error = None
+    for wait in (*waits, None):
+        for name in names:
+            try:
+                found = search(name, mission="TESS", author="SPOC", exptime=120)
+                if len(found):
+                    lc = found[0].download()
+                    if lc is not None:
+                        return lc
+                error = None
+            except Exception as e:  # astroquery, network and file errors all land here
+                error = e
+        if error is None:
+            raise SystemExit(f"No two-minute TESS data found for {star}.")
+        if wait is not None:
+            print(f"NASA's archive did not answer. Trying again in {wait} seconds.")
+            sleep(wait)
+    raise SystemExit(
+        f"NASA's archive is not answering ({type(error).__name__}). Nothing is wrong on your "
+        "computer. Try again in an hour. Status: https://archive.stsci.edu"
+    )
 
 
 def drop_flares(lc):
