@@ -5,3 +5,5 @@ __pycache__/
 *.fits
 .lightkurve-cache/
 .ipynb_checkpoints/
+.pytest_cache/
+__pycache__/

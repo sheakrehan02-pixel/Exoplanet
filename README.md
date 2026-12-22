@@ -1,86 +1,64 @@
 # Exoplanet Transit Recovery
 
-Pull real TESS light curves with [Lightkurve](https://docs.lightkurve.org/), flatten the stellar drift, fold on period, and recover a planet's size from transit depth — the same geometry TESS uses: **depth ≈ (Rₚ / R★)²**.
+When a planet crosses its star, the star dims by about the square of the size ratio: `depth ≈ (Rp / R★)²`. This project downloads real TESS light curves with [Lightkurve](https://docs.lightkurve.org/), finds that dip, and turns it into a planet size.
 
-This is a research-flavored demo of the pipeline, not a paper. Start with a confirmed planet so you know there is a signal, then point the same code at something you have not already decided is real.
+## The bug that made a planet look too small
 
-## What it does
+The first version measured Pi Mensae c at 202 ppm, about 1.7 Earth radii. Published values are near 300 ppm and 2 Earth radii. I put that down to having one sector of data. The real cause was in the code.
 
-1. **Download** TESS SPOC photometry from MAST for a named star
-2. **Clean** — remove NaNs/outliers, then `flatten()` so slow stellar brightness drift does not drown a ~100–300 ppm transit
-3. **Fold** on orbital period (known epoch, or BLS for a blind recovery)
-4. **Measure depth** → √depth → Rₚ/R★ → Rₚ in Earth radii
-5. **Bin + smooth** so the folded U-shaped dip is unmistakable
+![First version of the Pi Mensae c fold, with false bumps on both sides of the transit](pi_mensae_binned_model.png)
 
-### Why `flatten()` matters
+*From the first version. The axis says cycles but is really days.*
 
-Raw stars wander in brightness over days. A super-Earth transit can be a few hundred parts per million — smaller than that slow drift. Skip flatten and the dip disappears into the wobble. Keep it, and the transit stays as a short, sharp notch.
+1. **The drift removal was bending around the transit.** `flatten()` fits a smooth curve to the star and divides it out. With the transit left in, the curve dips into it. That fills in the transit and leaves the bumps visible at ±0.07 above. The transit is now hidden from the fit.
+2. **Phase was in days, not cycles.** Lightkurve returns days unless told otherwise. The code treated them as cycles, so its "outside the transit" region included the transit's own edges.
 
-## Recovered signal: WASP-18 b
+To check the diagnosis, I hid a planet with a known depth in fake starlight:
 
-Blind **Box Least Squares** on TESS Sector 02 recovered:
+| Method | Measured | True |
+|---|---:|---:|
+| First version | 171 ppm | about 300 ppm |
+| Now | 299 ppm | about 300 ppm |
 
-| Quantity | Value |
-| --- | --- |
-| Period | **0.9416 days** |
-| Depth | ~10,300 ppm (~1.0%) |
-| Rₚ / R★ | 0.102 |
-| Rₚ | ~15 R⊕ (~1.3 Rⱼ) |
+**The corrected code has been tested on simulated stars but not yet rerun on the real TESS data.** The size above will be updated once it has.
 
-That period matches the known hot Jupiter. The folded, binned transit:
+## WASP-18 b, found without being told the period
 
-![WASP-18 folded transit — BLS P=0.9416 d](wasp18_binned_model.png)
+The first version's blind search found a period of 0.9416 days, matching the known hot Jupiter, with a depth of about 10,300 ppm. That run used the old measuring code too, so its depth and the axis label below need the same rerun.
 
-BLS periodogram peak:
+![WASP-18 fold from the first version](wasp18_binned_model.png)
 
-![WASP-18 BLS periodogram](wasp18_bls.png)
-
-## Calibration target: Pi Mensae c
-
-First run used a confirmed super-Earth (~6.27 d, ~300 ppm in the literature) so the pipeline had a known answer to aim at.
-
-Folded depth measurement → **202 ppm** → Rₚ/R★ ≈ **0.014** → **~1.7 R⊕** (literature ~2 R⊕; one sector + flatten underestimates a bit):
-
-![Pi Mensae c folded transit with depth](pi_mensae_folded_depth.png)
-
-Binned fold + smoothed model:
-
-![Pi Mensae c binned + smoothed](pi_mensae_binned_model.png)
-
-## Quick start
+## Run it
 
 ```bash
-python3 -m venv .venv
-source .venv/bin/activate
+python3 -m venv .venv && source .venv/bin/activate
 pip install -r requirements.txt
 
-# Confirmed shallow transit (Pi Mensae c)
-python pi_mensae_transit.py
-python estimate_planet_size.py
-python bin_and_model.py
-
-# Blind period recovery on a deep hot Jupiter (WASP-18)
-python pipeline_new_star.py
+python estimate_planet_size.py            # Pi Mensae c, known period
+python pipeline_new_star.py               # WASP-18, blind search
+python pipeline_new_star.py "TOI-270"     # any star with two-minute TESS data
+pytest -q
 ```
 
-Needs network access the first time (MAST download). Lightkurve caches products under `~/.lightkurve/cache`.
+The first run needs the internet to download data from MAST.
 
-## Scripts
+## What the pipeline does
 
-| Script | Role |
-| --- | --- |
-| `pi_mensae_transit.py` | Download Sector 01, flatten, plot raw-ish time series |
-| `estimate_planet_size.py` | Fold on known P, measure depth → planet size |
-| `bin_and_model.py` | Bin the fold and overlay a smoothed model |
-| `pipeline_new_star.py` | Full pipeline on WASP-18 with BLS period search |
+1. Remove upward spikes only, since clipping downward could delete a transit.
+2. Search for a repeating box-shaped dip, hide it, flatten again, and search once more.
+3. Measure depth from the middle of the transit against the star just outside it.
+4. Compare odd and even transits. Alternating depths can mean two stars eclipsing each other.
 
-Change `TARGET` in `pipeline_new_star.py` to point at another star.
+## Limits
 
-## Next move: a TOI you have not confirmed
+- Error bars count random scatter only. They leave out leftover drift and uncertainty in the star's size.
+- Depth ignores limb darkening, which makes the center of a transit slightly deeper than the size ratio alone.
+- Passing the odd-even check does not prove something is a planet.
 
-Once Pi Mensae and WASP-18 feel easy, the addictive step is a **TOI** (TESS Object of Interest) that is still only a *candidate*. Same pipeline — download, flatten, BLS, fold, depth — but you genuinely do not know whether the dip is a planet or a false alarm (eclipsing binary, systematics, odd/even depth mismatch, etc.). That is where the work starts looking like real vetting instead of a tutorial with the answer key.
+## Files
 
-## Stack
-
-- [lightkurve](https://docs.lightkurve.org/) — NASA-adjacent TESS/Kepler tooling
-- matplotlib, numpy, scipy
+- `transit_tools.py`: shared cleaning, searching and measuring steps
+- `estimate_planet_size.py`: Pi Mensae c
+- `pipeline_new_star.py`: blind search on any star
+- `pi_mensae_transit.py`: plots the light curve
+- `tests/`: hides fake planets and checks that they are found
